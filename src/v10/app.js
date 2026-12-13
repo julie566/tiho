@@ -2398,12 +2398,12 @@ function Coincidences() {
         html`<section class="v10-card">
           <h2 class="v10-title">${lc(myName(x.s))}</h2>
           <${Fact}
-            label=${L('дней с ним', 'days with it')}
+            label=${L('дней с этим симптомом', 'days with this symptom')}
             value=${ofTxt(x.days, x.days)}
             part=${1}
           />
           <p class="v10-label">
-            ${L('был каждый день, поэтому сравнить не с чем', 'it was there every day, so there is nothing to compare with')}
+            ${L('симптом был во все дни, и пока не видно, что на него влияет. сравнение появится, когда будут дни без него', 'this symptom was there on all days, so it isn’t clear yet what affects it. a comparison will appear once there are days without it')}
           </p>
         </section>`,
     )}`;
