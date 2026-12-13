@@ -2,8 +2,8 @@
 // One system of pill buttons, white cards with depth, one question per screen,
 // a simple screen for hard days (voice only), and icons instead of text characters.
 import { mealByTime, mealName } from '../core/catalog.js';
-import { weatherOn } from '../core/context.js';
-import { addD, dk, fDM, fHdr, fT, fromDk, now, todayK } from '../core/dates.js';
+import { onPeriod, periodOf, weatherOn } from '../core/context.js';
+import { addD, ddiff, dk, fDM, fHdr, fT, fromDk, now, todayK } from '../core/dates.js';
 import { entrySub as entrySubCore, entryTitle, onDay } from '../core/entries.js';
 import { analyze } from '../core/lexicon.js';
 import { defaults, saveS, uid } from '../core/storage.js';
@@ -127,6 +127,20 @@ const simpleOn = () => {
   return !!(v.onboarded && v.simple && !U.flow && !U.page && U.tab === 'today' && !askMorning());
 };
 function say(o) {
+  if (U.cyc) {
+    const c = U.cyc;
+    U.cyc = null;
+    const un = o.undo;
+    o = Object.assign({}, o, {
+      sub: (o.sub ? o.sub + '. ' : '') + c.note,
+      undo: un
+        ? () => {
+            un();
+            c.undo();
+          }
+        : c.undo,
+    });
+  }
   if (!simpleOn()) return toast(o);
   U.simple = Object.assign({ st: 'saved' }, o);
   haptic('save');
@@ -883,6 +897,189 @@ function DayCard() {
     }
   </section>`;
 }
+/** "a, b или c" / "a, b or c". */
+const orList = a =>
+  a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + L(' или ', ' or ') + a[a.length - 1];
+/** The cycle is opt-in: off until it is turned on in settings or the period is marked in words. */
+const cycleOn = () => !!ST.cycle && ST.cycle !== 'off';
+/** Where today is in the cycle: no data yet, a period day or a cycle day. */
+function cycleNow() {
+  if (!cycleOn()) return null;
+  const p = periodOf(now());
+  if (!p) return { kind: 'none' };
+  // a mark from long ago: the cycle day would mean nothing
+  if (p.n > 45) return { kind: 'none', s: p.s };
+  // once the end is marked (today included) the row offers the next start
+  const period = onPeriod(now()) && !(p.e && p.e <= todayK());
+  return { kind: period ? 'period' : 'cycle', n: p.n, s: p.s };
+}
+/** "вчера", "позавчера", "yesterday" in the words: how many days back. */
+const daysBack = n =>
+  /(позавчера|day before yesterday)/.test(n) ? 2 : /(вчера|yesterday)/.test(n) ? 1 : 0;
+const PERIOD_END =
+  /(месячн|менструац)\S*\s+(закончил|прошл|кончил)|(закончил|кончил|прошл)\S*\s+месячн|period\s+(ended|is over|finished|stopped)/;
+const PERIOD_START =
+  /(месячн|менструац)\S*\s+(начал|пошл|пришл)|(начал|пошл|пришл)\S*\s+месячн|period\s+(started|came|began)|got my period/;
+const CYCLE_FILL = new Set(
+  'меня сегодня вчера позавчера уже только что today yesterday the day before have has just already'.split(
+    ' ',
+  ),
+);
+/** The period said in words: start or end, how many days back, and whether there is more to save. */
+function cycleWords(n) {
+  const m = PERIOD_END.exec(n) || PERIOD_START.exec(n);
+  if (!m) return null;
+  // the match ends mid-word ("закончил|ись"): drop the whole word
+  const rest = n
+    .replace(new RegExp(m[0] + '\\S*'), ' ')
+    .split(/[^a-zа-я0-9]+/)
+    .filter(w => w.length > 2 && !CYCLE_FILL.has(w) && !/^(месячн|period)/.test(w));
+  return { end: PERIOD_END.test(n), back: daysBack(n), rest: rest.length > 0 };
+}
+/** Marks the start; `quiet` returns the toast parts so another toast can carry them. */
+function periodStart(back = 0, quiet = false) {
+  const k = dk(addD(now(), -back));
+  const prev = {
+    cycle: ST.cycle,
+    marks: (ST.periodMarks || []).slice(),
+    ends: Object.assign({}, ST.periodEnds || {}),
+  };
+  if (!cycleOn()) ST.cycle = 'manual';
+  ST.cyclePaused = false;
+  let marks = prev.marks.slice();
+  // a start a few days from the last one corrects it rather than making a two-day cycle
+  const last = marks.slice().sort().pop();
+  if (last && last !== k && Math.abs(ddiff(fromDk(k), fromDk(last))) < 7) {
+    marks = marks.filter(x => x !== last);
+    if (ST.periodEnds) delete ST.periodEnds[last];
+  }
+  if (!marks.includes(k)) marks.push(k);
+  ST.periodMarks = marks;
+  save();
+  const t = {
+    title: L('отметила: месячные начались', 'marked: your period started'),
+    sub: back
+      ? L(
+          'с ' + dateTxt(fromDk(k)) + '. это видно только вам',
+          'since ' + dateTxt(fromDk(k)) + '. only you can see this',
+        )
+      : L(
+          'сегодня 1 день цикла. это видно только вам',
+          'today is cycle day 1. only you can see this',
+        ),
+    note: L('месячные отмечены', 'period marked'),
+    undo: () => {
+      ST.cycle = prev.cycle;
+      ST.periodMarks = prev.marks;
+      ST.periodEnds = prev.ends;
+      save();
+    },
+  };
+  return quiet ? t : say(t);
+}
+/** Marks the end of the current period, or of one that began up to 12 days ago. */
+function periodEnd(back = 0, quiet = false) {
+  const p = cycleOn() && periodOf(now());
+  if (!p || p.n > 12) {
+    if (quiet) return null;
+    return say({
+      title: L('не нашла начала месячных', 'no period start found'),
+      sub: L(
+        'сначала отметьте начало: «месячные начались»',
+        'mark the start first: “my period started”',
+      ),
+    });
+  }
+  const e0 = dk(addD(now(), -back));
+  const e = e0 < p.s ? p.s : e0;
+  const len = ddiff(fromDk(e), fromDk(p.s)) + 1;
+  ST.periodEnds = ST.periodEnds || {};
+  const prev = ST.periodEnds[p.s];
+  ST.periodEnds[p.s] = e;
+  save();
+  const t = {
+    title: L('отметила: месячные закончились', 'marked: your period ended'),
+    sub: L(
+      'длились ' + len + ' ' + plRu(len, 'день', 'дня', 'дней'),
+      'it lasted ' + len + (len === 1 ? ' day' : ' days'),
+    ),
+    note: L('конец месячных отмечен', 'period end marked'),
+    undo: () => {
+      if (prev) ST.periodEnds[p.s] = prev;
+      else delete ST.periodEnds[p.s];
+      save();
+    },
+  };
+  return quiet ? t : say(t);
+}
+/** A wrong mark can be taken back later too: the last one, an end before its start. */
+function cycleFix() {
+  const marks = (ST.periodMarks || []).slice().sort();
+  const s = marks[marks.length - 1];
+  if (!s) return;
+  const e = (ST.periodEnds || {})[s];
+  U.sheet = {
+    type: 'confirm',
+    title: L('убрать последнюю отметку?', 'remove the last mark?'),
+    sub: e
+      ? L('конец месячных, ', 'period end, ') + dateTxt(fromDk(e))
+      : L('начало месячных, ', 'period start, ') + dateTxt(fromDk(s)),
+    a: {
+      kind: 'dan',
+      label: L('убрать', 'remove'),
+      fn: () => {
+        if (e) delete ST.periodEnds[s];
+        else ST.periodMarks = marks.slice(0, -1);
+        save();
+      },
+    },
+    b: { label: L('оставить', 'keep') },
+  };
+  rr();
+}
+/** One quiet row on the day screen, only when the cycle is on. A tap on the words can undo the last mark. */
+function CycleCard() {
+  const c = cycleNow();
+  if (!c) return null;
+  const label =
+    c.kind === 'period'
+      ? L('месячные', 'period')
+      : c.kind === 'cycle'
+        ? L(c.n + ' день цикла', 'cycle day ' + c.n)
+        : L('цикл', 'cycle');
+  const date = c.s ? dateTxt(fromDk(c.s)) : '';
+  const note =
+    c.kind === 'period'
+      ? L(c.n + ' день, с ', 'day ' + c.n + ', since ') + date
+      : c.s
+        ? L('последние месячные: ', 'last period: ') + date
+        : L('месячные еще не отмечены', 'no period marked yet');
+  const words = html`<span class="v10-strong">${label}</span
+    ><span class="v10-label">${nbs(note)}</span>`;
+  return html`<section class="v10-card tight" aria-label=${L('Цикл', 'Cycle')}>
+    <ul class="v10-list">
+      <li class="v10-med">
+        ${
+          c.s
+            ? html`<button
+                type="button"
+                class="v10b v10-grow v10-cyc"
+                aria-label=${label + ', ' + note + '. ' + L('исправить отметку', 'fix a mark')}
+                onClick=${cycleFix}
+              >
+                ${words}
+              </button>`
+            : html`<span class="v10-grow">${words}</span>`
+        }
+        ${
+          c.kind === 'period'
+            ? Btn('ton sm', () => periodEnd(), L('закончились', 'it ended'))
+            : Btn('ton sm', () => periodStart(), L('начались', 'period started'))
+        }
+      </li>
+    </ul>
+  </section>`;
+}
 /** A rare medication shows only around its date, or when its date is unknown. */
 function medShown(m, k, r) {
   if (m.sched !== 'rare' || (r && r.med[m.id])) return true;
@@ -1254,6 +1451,18 @@ function setFeelNow(v) {
   };
 }
 function handle(text) {
+  try {
+    return handleText(text);
+  } finally {
+    // the period was marked but nothing else said so
+    if (U.cyc) {
+      const c = U.cyc;
+      U.cyc = null;
+      say(c);
+    }
+  }
+}
+function handleText(text) {
   const t = text.trim();
   if (!t) return;
   U.card = null;
@@ -1261,6 +1470,10 @@ function handle(text) {
   if (/^(простой экран|simple screen)[.!]?$/.test(n)) return setSimple(true);
   if (/^(обычный экран|regular screen)[.!]?$/.test(n)) return setSimple(false);
   const a = analyze(t);
+  // the period in words: a phrase alone is marked at once; with more words the rest is saved as usual
+  const cw = a.kind !== 'safety' && cycleWords(n);
+  if (cw && !cw.rest) return cw.end ? periodEnd(cw.back) : periodStart(cw.back);
+  if (cw) U.cyc = cw.end ? periodEnd(cw.back, true) : periodStart(cw.back, true);
   if (a.kind === 'safety') {
     U.card = { type: 'safety', words: t };
     haptic('warn');
@@ -1711,7 +1924,7 @@ function Today() {
             />`
           : null
       }
-      <${MedsCard} /><${TodayEntries} />${v.input === 'tap' ? html`<${TapPad} />` : null}
+      <${MedsCard} /><${CycleCard} /><${TodayEntries} />${v.input === 'tap' ? html`<${TapPad} />` : null}
     </div>`;
 }
 function Coach({ text, id }) {
@@ -2138,7 +2351,19 @@ function Coincidences() {
     body = html`<section class="v10-card">
       <h2 class="v10-title">${L('совпадений не видно', 'no patterns seen')}</h2>
       <p class="v10-body2">
-        ${L('за этот период симптомы не появлялись чаще рядом с жарой, циклом или едой', 'in this period your symptoms did not appear more often with heat, cycle or food')}
+        ${
+          L(
+            'за этот период симптомы не появлялись чаще рядом с ',
+            'in this period your symptoms did not appear more often with ',
+          ) +
+          orList(
+            [
+              weatherOn() && L('жарой', 'heat'),
+              cycleOn() && L('месячными', 'your period'),
+              L('едой', 'food'),
+            ].filter(Boolean),
+          )
+        }
       </p>
     </section>`;
   else
@@ -2483,7 +2708,7 @@ function Settings() {
       <section class="v10-card tight" aria-label=${L('Удобство', 'Comfort')}>
         <${SwitchRow}
           label=${L('простой экран', 'simple screen')}
-          sub=${L('для тяжелого дня: только голос', 'for a hard day: voice only')}
+          sub=${L('для тяжелого дня: один вопрос', 'for a hard day: one question')}
           on=${v.simple}
           set=${x => {
             setSimple(x);
@@ -2502,6 +2727,19 @@ function Settings() {
           label=${L('вибрация при нажатии', 'vibration on tap')}
           on=${ST.comfort.haptic !== false}
           set=${flag(ST.comfort, 'haptic')}
+        />
+      </section>
+      <section class="v10-card tight" aria-label=${L('Цикл', 'Cycle')}>
+        <${SwitchRow}
+          label=${L('цикл', 'cycle')}
+          sub=${L('отмечать месячные и смотреть связь с самочувствием. видно только вам', 'mark your period and see how it links to how you feel. only you can see it')}
+          on=${cycleOn()}
+          set=${x => {
+            ST.cycle = x ? 'manual' : 'off';
+            ST.cyclePaused = false;
+            save();
+            rr();
+          }}
         />
       </section>
       <section class="v10-card">

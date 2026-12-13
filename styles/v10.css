@@ -1125,6 +1125,10 @@
   opacity: 0.85;
 }
 /* details of the chosen schedule */
+.v10-cyc {
+  text-align: left;
+  min-width: 0;
+}
 .v10-more {
   gap: 16px;
   padding: 24px 20px;
