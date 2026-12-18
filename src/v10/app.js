@@ -6,6 +6,7 @@ import { onPeriod, periodOf, weatherOn } from '../core/context.js';
 import { addD, ddiff, dk, fDM, fHdr, fT, fromDk, now, relDT, todayK } from '../core/dates.js';
 import { entrySub as entrySubCore, entryTitle, onDay } from '../core/entries.js';
 import { analyze } from '../core/lexicon.js';
+import { justMoved } from '../core/move.js';
 import { defaults, saveS, uid } from '../core/storage.js';
 import { L as baseL, NBSP, lc, plRu, qt } from '../core/text.js';
 import { html, useEffect, useRef, useState } from '../lib/preact.js';
@@ -3612,4 +3613,13 @@ export function initV10() {
   const v = V();
   if (!v.onboarded) U.ob = 'welcome';
   saveS(ST);
+  if (justMoved())
+    setTimeout(
+      () =>
+        toast({
+          title: L('записи на месте', 'your entries are here'),
+          sub: L('приложение переехало на новый адрес', 'the app has moved to a new address'),
+        }),
+      600,
+    );
 }

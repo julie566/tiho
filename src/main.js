@@ -1,5 +1,6 @@
 // Entry point
 import { initUiState } from './app/actions.js';
+import { takeMoved } from './core/move.js';
 import { saveS } from './core/storage.js';
 import { html, render } from './lib/preact.js';
 import { initWeather } from './services/weather.js';
@@ -13,6 +14,7 @@ import { App7, initV7 } from './v7/app.js';
 
 initUiState();
 initResponseState();
+takeMoved();
 loadStoredState();
 applyStoredDefaults();
 initHaptics();
