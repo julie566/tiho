@@ -1,87 +1,96 @@
-<p align="center"><img src="assets/banner.svg" alt="tiho: a companion for people with MS" width="100%"></p>
+<p align="center">
+  <img src="docs/readme/hero.svg" alt="tiho: a companion for people with MS" width="720">
+</p>
 
-# tiho
+<h1 align="center">tiho</h1>
 
-a companion for people with multiple sclerosis. one input line: voice, text, a food photo. a summary for the doctor.
+<p align="center">
+  a companion app for people with multiple sclerosis: one input line for the day, a check-in with one question per screen, a summary for the doctor
+</p>
 
-**[open the prototype →](https://tihoapp.github.io/tiho/)** · [add to home screen](https://tihoapp.github.io/tiho/versions.html)
+<p align="center">
+  <a href="https://tiho.julieworks.com"><b>open the prototype →</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://tiho.julieworks.com/versions.html">add to home screen</a>
+</p>
 
-not a medical app. it makes no diagnoses, and entries are stored only on the device.
-
-## what it does
-
-- **one input line** say or type how you feel, or make a photo of food. the app turns it into symptoms, meals and time, with no forms to fill.
-- **patterns** it shows what tends to happen together (heat, cycle, food, sleep) and never claims a cause.
-- **a summary for the doctor** symptoms in the person's own words, ready to show at an appointment.
-- **built for numb fingers** large touch targets, visual press feedback, a large-text mode and full RU / EN.
-- **a simple screen for hard days** one question, answered by voice or by tap. it turns on by itself after the answer "very hard" and turns off again if that answer changes.
-- **no streaks** a bad day is logged like any other day, and the app never punishes it.
-
-## versions
-
-one question per screen, a simple screen for hard days, large text. earlier versions (v5–v7) can no longer be opened. to install, open the link in Safari, tap share, then add to home screen.
-
-## project structure
-
-```
-index.html            app shell
-v5.html               same shell, kept so old links and installs open v10
-versions.html         how to add the app to the home screen
-styles/app.css        styles for v5, v5b, v6, light and dark themes
-styles/v7.css         v7 styles on the same tokens
-styles/v10.css        v10 styles on the same tokens
-src/
-  main.js             entry point: startup order and first render
-  state/store.js      shared state (stored data, UI state, language)
-  core/               pure logic, no UI
-    text.js           bilingual strings, typography
-    dates.js          app clock, day keys, formatting
-    storage.js        localStorage load and save
-    catalog.js        symptoms and food catalog
-    lexicon.js        free text → symptoms, food, time
-    context.js        weather, steps, cycle
-    entries.js        diary entries
-    insights.js       coincidences, stats, doctor summary
-  app/                actions and commands
-    actions.js        logging, sheets, toasts
-    commands.js       commands by phrase ("history", "english")
-    demo.js           sample data for testers
-  ui/                 Preact components
-    app.js            App root, input line, chips
-    day-card.js       v6 day card
-    answers.js        answers shown in the main block
-    blocks.js         voice, history, settings
-    states.js         every Figma state, reachable by phrase
-    components.js     icons, mascot, shared controls
-    feedback.js       main toast
-    haptics.js        visual press and release feedback
-    frame.js          edit and safety cards
-  v7/                 v7: daily check-in
-    model.js          my symptoms, check-in, medications, coincidences, doctor summary, sample
-    app.js            screens: onboarding, today, coincidences, for the doctor, settings
-  v10/                v10: current version, on the v7 data model
-    app.js            screens: onboarding, check-in, today, simple screen, patterns, for the doctor, settings
-    icons.js          svg icons
-  services/weather.js Open-Meteo, temperature only
-  lib/preact.js       Preact + htm
-assets/               icons, QR codes, banner
-```
-
-## tech
-
-- plain ES modules, no build step: GitHub Pages serves the repository as is
-- [Preact](https://preactjs.com) + [htm](https://github.com/developit/htm) for components, without JSX or a bundler
-- ESLint and Prettier, checked in CI on every push
-- data stays in `localStorage`; the only network calls are the font, the Preact bundle and the weather temperature
-
-## run locally
-
-```sh
-npm install
-npm start          # http://localhost:5173
-npm run check      # lint + format check
-```
+<p align="center">
+  <img alt="web app, works from the home screen" src="https://img.shields.io/badge/web%20app-home%20screen-E29870?style=flat-square">
+  <img alt="preact and htm, no build step" src="https://img.shields.io/badge/preact%20%2B%20htm-no%20build%20step-673AB8?style=flat-square&logo=preact&logoColor=white">
+  <img alt="russian and english" src="https://img.shields.io/badge/languages-ru%20%2B%20en-3178C6?style=flat-square">
+  <img alt="entries stay on the device" src="https://img.shields.io/badge/entries-stay%20on%20the%20device-0e1014?style=flat-square">
+</p>
 
 ---
 
-designed and built by [Yuliya S](https://github.com/julie566)
+## what it does
+
+- **takes one line:** say or type how you feel, or add a food photo. symptoms, meals, medications, procedures and time are saved from it, with no forms to fill
+- **asks one question per screen:** a daily check-in on your own symptoms. every answer says what it means for the day, for example "it gets in the way of usual things"
+- **keeps medications:** daily, on set days or as needed. a missed day can be filled in later from past days
+- **shows patterns:** what tends to happen together with heat, cycle, food or activity. it never claims a cause
+- **builds a summary for the doctor:** how the days went, symptoms, medications, procedures and your questions for 2 weeks, a month or 3 months, to show or copy
+- **gets simpler on hard days:** one question, by voice or by tap. it turns on after the answer "very hard" and off again when that answer changes
+- **lets you take it back:** a note saved by mistake is deleted on its own card, the last entry right from the today screen, and a deleted entry can be brought back
+
+<p align="center">
+  <img src="docs/readme/screens.png" alt="four screens of the app: today, a check-in question about fatigue, patterns, and the summary for the doctor" width="900">
+</p>
+
+## the app
+
+| screen | what's on it |
+|---|---|
+| **today** | the day's check-in, medications to mark, today's entries, the input line |
+| **check-in** | how the day is, then each of your symptoms, activity and medications, one question at a time |
+| **past days** | the last 14 days, any of them can be filled in or changed |
+| **patterns** | a symptom on days with and without heat, cycle, a food or more activity |
+| **for the doctor** | the period in numbers, worse-than-usual periods, medications taken, procedures, questions for the doctor |
+| **settings** | my symptoms, medications, language, theme, large text, cycle and activity |
+
+## how it works
+
+```mermaid
+flowchart LR
+  A[input line<br>voice, text, food photo] --> B[lexicon<br>ru and en words to symptoms,<br>food, medications, time]
+  C[check-in<br>one question per screen] --> D[(entries<br>in the browser)]
+  B --> D
+  W[open-meteo<br>temperature only] --> D
+  D --> E[today]
+  D --> F[patterns]
+  D --> G[summary for the doctor]
+```
+
+- **no account, no server:** entries live in the browser's `localStorage`
+- **text is read on the device:** a russian and english lexicon turns free text into symptoms, food, medications, procedures and time
+- **one network call:** the day's temperature from open-meteo, for the heat pattern
+- **patterns are counts:** days with the symptom against days without, and a note when there are too few days to tell
+
+## ground rules
+
+- **not a medical app:** no diagnoses, no advice on medications
+- **patterns, not causes:** the app shows what happened together and says so
+- **no streaks:** a bad day is logged like any other day, and a skipped day is not a failure
+- **built for numb fingers:** large touch targets, visual press feedback, a large text mode
+- **plain words:** every strength answer is tied to what the day was like, never to a number
+
+## stack
+
+| part | tech |
+|---|---|
+| interface | [preact](https://preactjs.com) and [htm](https://github.com/developit/htm), plain es modules, no bundler |
+| logic | vanilla javascript, a ru and en lexicon |
+| data | `localStorage` on the device |
+| weather | open-meteo, temperature only |
+| hosting | vercel, static files, no build step |
+| checks | eslint and prettier |
+
+## run locally
+
+files and commands are in [docs/structure.md](docs/structure.md)
+
+---
+
+<p align="center">
+  designed and built by <a href="https://github.com/julie566">Yuliya S</a>
+</p>
