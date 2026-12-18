@@ -3,7 +3,7 @@
 // a simple screen for hard days (voice only), and icons instead of text characters.
 import { mealByTime, mealName } from '../core/catalog.js';
 import { onPeriod, periodOf, weatherOn } from '../core/context.js';
-import { addD, ddiff, dk, fDM, fHdr, fT, fromDk, now, todayK } from '../core/dates.js';
+import { addD, ddiff, dk, fDM, fHdr, fT, fromDk, now, relDT, todayK } from '../core/dates.js';
 import { entrySub as entrySubCore, entryTitle, onDay } from '../core/entries.js';
 import { analyze } from '../core/lexicon.js';
 import { defaults, saveS, uid } from '../core/storage.js';
@@ -331,8 +331,8 @@ function StepBar({ n, of, onBack, onClose, closeLabel }) {
 }
 
 // ---- the daily check-in: one question per screen ----
-function startFlow(k, short) {
-  U.flow = { k, i: 0, short: !!short };
+function startFlow(k, short, i) {
+  U.flow = { k, i: i || 0, short: !!short };
   U.card = null;
   U.focus = 'q';
   rr();
@@ -344,14 +344,9 @@ function finishFlow() {
   r.at = r.at || Date.now();
   U.flow = null;
   save();
-  U.moment = true;
+  U.moment = f.k === todayK() ? 'today' : 'past';
   haptic('save');
-  announce(
-    L(
-      'отметка готова. ее можно изменить в карточке дня',
-      'check-in is done. you can change it on the day card',
-    ),
-  );
+  announce(L('отметка готова. ', 'check-in is done. ') + momentNote());
   setTimeout(() => {
     U.moment = false;
     U.focus = 'h1';
@@ -457,6 +452,7 @@ function CheckIn() {
   const r = dayRec(f.k);
   const st = steps10(f.k);
   const today = f.k === todayK();
+  const dw = dayWord(f.k);
   const qRef = useRef(null);
   useEffect(() => {
     if (U.focus === 'q' && qRef.current) {
@@ -489,10 +485,14 @@ function CheckIn() {
       <div class="v10-stack">
         <${Banner}
           tone="warm"
-          title=${L('тяжело, день ', 'very hard, day ') + Math.max(1, worseDay())}
+          title=${
+            today
+              ? L('тяжело, день ', 'very hard, day ') + Math.max(1, worseDay())
+              : L('тяжело', 'very hard')
+          }
           sub=${L('попадет в сводку к врачу', 'it goes into the doctor summary')}
         />
-        ${Q(L('что сильнее всего?', 'what is strongest?'))}
+        ${Q(today ? L('что сильнее всего?', 'what is strongest?') : L('что было сильнее всего?', 'what was strongest?'))}
         <div class="v10-opts" role="group" aria-labelledby="v10-q">
           ${myList().map(
             k =>
@@ -527,7 +527,7 @@ function CheckIn() {
   if (s.type === 'feel') {
     q = today
       ? L('как вы сегодня?', 'how are you today?')
-      : L('как вы были вчера?', 'how were you yesterday?');
+      : L('как вы были ' + dw + '?', 'how were you ' + dw + '?');
     const y = day(dk(addD(fromDk(f.k), -1)));
     body = FEEL.map(
       ([v, n]) =>
@@ -540,6 +540,16 @@ function CheckIn() {
             () => {
               if (f.busy) return;
               copyYesterday(f.k);
+              // activity and medications are facts of the day, so they are still asked
+              const rest = steps10(f.k).findIndex(x => x.type === 'load' || x.type === 'med');
+              if (rest >= 0) {
+                U.flow = { k: f.k, i: rest, short: false };
+                U.focus = 'q';
+                save();
+                announce(L('записала как вчера', 'saved as yesterday'));
+                rr();
+                return;
+              }
               U.flow = null;
               save();
               toast({
@@ -555,15 +565,12 @@ function CheckIn() {
           )
         : null;
   } else if (s.type === 'sym') {
-    q = lc(
-      today
-        ? L(myName(s.k) + ' сегодня?', myName(s.k) + ' today?')
-        : L(myName(s.k) + ' вчера?', myName(s.k) + ' yesterday?'),
-    );
+    q = lc(myName(s.k) + ' ' + dw + '?');
     body = LEVEL.map(
       ([v]) =>
         html`<${Opt}
           label=${levelName(v)}
+          sub=${L(...(today ? LEVEL_SUB : LEVEL_WAS)[v])}
           on=${r.sym[s.k] === v}
           pick=${() => {
             if (f.busy) return;
@@ -581,19 +588,41 @@ function CheckIn() {
       },
       L('пропустить', 'skip'),
     );
+  } else if (s.type === 'load') {
+    q = L('активность ' + dw + '?', 'activity ' + dw + '?');
+    body = LOAD.map(
+      ([v, n, d]) =>
+        html`<${Opt}
+          label=${L(n[0], n[1])}
+          sub=${L(d[0], d[1])}
+          on=${r.load === v}
+          pick=${() => {
+            if (f.busy) return;
+            r.load = v;
+            pickThen(advance);
+          }}
+        />`,
+    );
+    extra = Btn(
+      'ton',
+      () => {
+        if (f.busy) return;
+        delete r.load;
+        advance();
+      },
+      L('пропустить', 'skip'),
+    );
   } else {
     const m = s.m;
     // medication names stay as written
-    q = today
-      ? L(m.name + ' сегодня?', m.name + ' today?')
-      : L(m.name + ' вчера?', m.name + ' yesterday?');
+    q = m.name + ' ' + dw + '?';
     const x = r.med[m.id];
     if (m.sched === 'twice')
       body = [
         [true, true, L('утром и вечером', 'morning and evening')],
         [true, false, L('только утром', 'morning only')],
         [false, true, L('только вечером', 'evening only')],
-        [false, false, L('еще нет', 'not yet')],
+        [false, false, today ? L('еще нет', 'not yet') : L('не принято', 'not taken')],
       ].map(
         ([am, pm, n]) =>
           html`<${Opt}
@@ -615,8 +644,11 @@ function CheckIn() {
       };
       body = [
         ['took', L('принято', 'taken')],
-        ['not', L('еще нет', 'not yet')],
-        ['need', L('не нужно сегодня', 'not needed today')],
+        ['not', today ? L('еще нет', 'not yet') : L('не принято', 'not taken')],
+        [
+          'need',
+          today ? L('не нужно сегодня', 'not needed today') : L('не нужно было', 'wasn’t needed'),
+        ],
       ].map(([k, n]) => html`<${Opt} label=${n} on=${cur === k} pick=${() => set(k)} />`);
     }
   }
@@ -641,6 +673,11 @@ function CheckIn() {
       ${extra}
     </div>`;
 }
+/** Where the finished check-in can be changed: the day card for today, the list of past days for the rest. */
+const momentNote = () =>
+  U.moment === 'past'
+    ? L('ее можно изменить в прошлых днях', 'you can change it in past days')
+    : L('ее можно изменить в карточке дня', 'you can change it on the day card');
 /** Full-screen confirmation after the last answer: 900 ms, then the day card. */
 function Moment() {
   return html`<div class="v10-moment" role="status">
@@ -648,9 +685,7 @@ function Moment() {
       <span class="core"><${Icon} name="check" size=${48} /></span>
     </div>
     <p class="v10-display">${L('отметка готова', 'check-in done')}</p>
-    <p class="v10-body2">
-      ${L('ее можно изменить в карточке дня', 'you can change it on the day card')}
-    </p>
+    <p class="v10-body2">${momentNote()}</p>
   </div>`;
 }
 
@@ -742,7 +777,53 @@ function nextRare(m) {
   return addD(d, 7 * m.every);
 }
 const dateTxt = d => lc(fDM(d));
-const steps10 = k => steps().filter(x => x.type !== 'med' || medDue(x.m, k));
+/** Steps of the check-in for day k: feeling, my symptoms, activity if it is on, medications due that day. */
+function steps10(k) {
+  const st = steps().filter(x => x.type !== 'med' || medDue(x.m, k));
+  // a past day has no card to mark an as-needed medication on, so the check-in asks
+  if (k !== todayK())
+    for (const m of medList()) if (m.sched === 'need') st.push({ type: 'med', m });
+  if (V().load) {
+    const i = st.findIndex(x => x.type === 'med');
+    st.splice(i < 0 ? st.length : i, 0, { type: 'load' });
+  }
+  return st;
+}
+/** "today", "yesterday" or the date, for a question about day k. */
+function dayWord(k) {
+  const n = dayGap(k, todayK());
+  if (n === 0) return L('сегодня', 'today');
+  if (n === 1) return L('вчера', 'yesterday');
+  return L(dateTxt(fromDk(k)), 'on ' + dateTxt(fromDk(k)));
+}
+/** What each strength means in the day, so the choice is about what happened, not a guess. */
+const LEVEL_SUB = {
+  0: ['сегодня не было', 'not today'],
+  1: ['есть, но день идет как обычно', 'it’s there, but the day goes as usual'],
+  2: ['мешает обычным делам', 'it gets in the way of usual things'],
+  3: ['обычные дела не получаются', 'usual things don’t get done'],
+};
+/** The same for a day that is over. */
+const LEVEL_WAS = {
+  0: ['не было', 'it wasn’t there'],
+  1: ['было, но день шел как обычно', 'it was there, but the day went as usual'],
+  2: ['мешало обычным делам', 'it got in the way of usual things'],
+  3: ['обычные дела не получались', 'usual things didn’t get done'],
+};
+/** Activity of the day against the person's own usual day. */
+const LOAD = [
+  [
+    1,
+    ['меньше обычного', 'less than usual'],
+    ['больше отдыха, мало движения', 'more rest, little movement'],
+  ],
+  [2, ['как обычно', 'as usual'], ['обычный день', 'a regular day']],
+  [
+    3,
+    ['больше обычного', 'more than usual'],
+    ['много дел, ходьбы или спорта', 'a lot of tasks, walking or sport'],
+  ],
+];
 /** Short schedule line for lists: "mon, wed, fri", "every 4 weeks". */
 function schedLine(m) {
   if (m.sched === 'days' && m.days && m.days.length)
@@ -1209,19 +1290,100 @@ const rowOf = e => ({
   s: e.words ? entryLine(e) : sub10(e),
   photo: e.photo,
 });
+/** Deleting an entry always asks first. */
+const askDelete = x => () => {
+  U.sheet = {
+    type: 'confirm',
+    title: L('удалить запись?', 'delete the entry?'),
+    sub: x.t,
+    a: {
+      kind: 'dan',
+      label: L('удалить', 'delete'),
+      fn: () => {
+        removeEntries([x.id]);
+        announce(L('запись удалена', 'entry deleted'));
+      },
+    },
+    b: { label: L('оставить', 'keep') },
+  };
+  rr();
+};
 function TodayEntries() {
   const list = onDay(todayK())
     .slice()
     .sort((a, b) => b.at - a.at);
   if (!list.length) return null;
+  const last = rowOf(list[0]);
   return html`<section
     class="v10-card tight"
     aria-label=${L('Записи за сегодня', 'Today’s entries')}
   >
     <ul class="v10-list">
-      ${EntryRow(rowOf(list[0]))}
+      ${EntryRow(last, IconBtn('ton', 'trash', L('Удалить: ', 'Delete: ') + last.t, askDelete(last)))}
     </ul>
     <${NavRow} label=${L('все записи за сегодня', 'all entries today')} go=${() => open('all')} />
+  </section>`;
+}
+// ---- past days: the same check-in for a day that is over ----
+const PAST = 14;
+/** Days before today that can be opened, newest first, not earlier than the first day in the app. */
+function pastKeys() {
+  const v = V();
+  const first = v.start || Object.keys(v.daily).sort()[0];
+  const out = [];
+  if (!first) return out;
+  for (let i = 1; i <= PAST; i++) {
+    const k = dk(addD(now(), -i));
+    if (k < first) break;
+    out.push(k);
+  }
+  return out;
+}
+/** Opens the check-in of a past day at the first question that has no answer yet. */
+function openPast(k) {
+  const r = day(k);
+  const st = steps10(k);
+  const done = x =>
+    !!r &&
+    (x.type === 'feel'
+      ? !!r.feel
+      : x.type === 'sym'
+        ? typeof r.sym[x.k] === 'number'
+        : x.type === 'load'
+          ? typeof r.load === 'number'
+          : !!r.med[x.m.id]);
+  const i = st.findIndex(x => !done(x));
+  startFlow(k, false, i < 0 ? 0 : i);
+}
+function pastLine(k) {
+  const r = day(k);
+  if (!r || !r.feel) return L('нет отметки', 'no check-in');
+  const miss = medList().some(m => m.sched !== 'need' && medDue(m, k) && !r.med[m.id]);
+  return (
+    lc(feelName(r.feel)) + (miss ? L('. лекарства не отмечены', '. medications not marked') : '')
+  );
+}
+function PastDays() {
+  const keys = pastKeys();
+  return html`<${Head}
+      title=${L('прошлые дни', 'past days')}
+      sub=${L('отметку можно добавить или изменить', 'add or change a check-in')}
+      inner
+    />
+    <div class="v10-stack">
+      <section class="v10-card tight">
+        ${keys.map(k => html`<${NavRow} label=${lc(fHdr(fromDk(k)))} sub=${pastLine(k)} go=${() => openPast(k)} />`)}
+      </section>
+    </div>`;
+}
+function PastRow() {
+  if (!pastKeys().length) return null;
+  return html`<section class="v10-card tight">
+    <${NavRow}
+      label=${L('прошлые дни', 'past days')}
+      sub=${L('добавить или изменить отметку и лекарства', 'add or change a check-in and medications')}
+      go=${() => open('days')}
+    />
   </section>`;
 }
 function YesterdayCard() {
@@ -1342,6 +1504,26 @@ function TodayCard() {
         L('это самочувствие', 'it’s how I feel'),
       )}
       ${Btn('ton', close, L('оставить заметкой', 'keep as a note'))}
+      ${Btn(
+        'ton',
+        () => {
+          const gone = ST.entries.filter(e => (c.ids || []).includes(e.id));
+          removeEntries(c.ids || []);
+          U.card = null;
+          toast({
+            title: L('удалила заметку', 'note deleted'),
+            sub: qt(c.words),
+            undoLabel: L('вернуть', 'bring back'),
+            undo: () => {
+              ST.entries.push(...gone);
+              ST.entries.sort((a, b) => b.at - a.at);
+              save();
+            },
+          });
+        },
+        L('удалить заметку', 'delete the note'),
+        { icon: 'trash' },
+      )}
     </section>`;
   if (c.type === 'question')
     return html`<section class="v10-card" role="status">
@@ -1596,6 +1778,21 @@ function handleText(text) {
       },
     });
   }
+  if (a.kind === 'proc') {
+    const ids = addEntriesLocal([{ kind: 'proc', words: t, at }]);
+    return say({
+      title: L('записала процедуру', 'saved a procedure'),
+      words: t,
+      sub:
+        lc(relDT(new Date(at))) +
+        L('. попадет в сводку к врачу', '. it goes into the doctor summary'),
+      ai: true,
+      undo: () => {
+        removeEntries(ids);
+        if (undoFeel) undoFeel();
+      },
+    });
+  }
   const ids = addEntriesLocal([{ kind: 'note', words: t, at: Date.now() }]);
   if (simple || undoFeel)
     return say({
@@ -1609,7 +1806,7 @@ function handleText(text) {
         if (undoFeel) undoFeel();
       },
     });
-  U.card = { type: 'note', words: t };
+  U.card = { type: 'note', words: t, ids };
   haptic('save');
   announce(L('записала заметкой', 'saved as a note'));
   rr();
@@ -1924,7 +2121,7 @@ function Today() {
             />`
           : null
       }
-      <${MedsCard} /><${CycleCard} /><${TodayEntries} />${v.input === 'tap' ? html`<${TapPad} />` : null}
+      <${MedsCard} /><${CycleCard} /><${TodayEntries} /><${PastRow} />${v.input === 'tap' ? html`<${TapPad} />` : null}
     </div>`;
 }
 function Coach({ text, id }) {
@@ -2279,23 +2476,7 @@ function AllToday() {
     }
   for (const e of onDay(k)) rows.push(rowOf(e));
   rows.sort((a, b) => a.at - b.at);
-  const del = x => () => {
-    U.sheet = {
-      type: 'confirm',
-      title: L('удалить запись?', 'delete the entry?'),
-      sub: x.t,
-      a: {
-        kind: 'dan',
-        label: L('удалить', 'delete'),
-        fn: () => {
-          removeEntries([x.id]);
-          announce(L('запись удалена', 'entry deleted'));
-        },
-      },
-      b: { label: L('оставить', 'keep') },
-    };
-    rr();
-  };
+  const del = askDelete;
   return html`<${Head} title=${L('все записи', 'all entries')} sub=${lc(fHdr(now()))} inner />
     <div class="v10-stack">
       <section class="v10-card tight">
@@ -2360,6 +2541,7 @@ function Coincidences() {
             [
               weatherOn() && L('жарой', 'heat'),
               cycleOn() && L('месячными', 'your period'),
+              v.load && L('активностью', 'activity'),
               L('едой', 'food'),
             ].filter(Boolean),
           )
@@ -2606,6 +2788,16 @@ function Doctor() {
                   : null
               }
               ${
+                s.procList.length
+                  ? html`<section class="v10-card">
+                      <h2 class="v10-label">${L('процедуры', 'procedures')}</h2>
+                      <ul class="v10-qs">
+                        ${s.procList.map(p => html`<li>${nbs(dateTxt(new Date(p.at)) + ': ' + p.words)}</li>`)}
+                      </ul>
+                    </section>`
+                  : null
+              }
+              ${
                 s.questions.length
                   ? html`<section class="v10-card">
                       <h2 class="v10-label">${L('вопросы к врачу', 'questions for the doctor')}</h2>
@@ -2649,6 +2841,7 @@ function BigSummary() {
       ${s.worse.length ? html`<p>${nbs(L('хуже всего: ', 'worst: ') + s.worse.join(', '))}</p>` : null}
       ${meds.map(m => html`<p>${nbs(m.m.name + ': ' + (m.text || ofTxt(m.took, m.due)))}</p>`)}
       ${s.sym.map(x => html`<p>${nbs(myName(x.s) + ': ' + ofTxt(x.days, s.checked))}</p>`)}
+      ${s.procList.map(p => html`<p>${nbs(dateTxt(new Date(p.at)) + ': ' + p.words)}</p>`)}
       ${s.questions.map(q => html`<p>${nbs(q)}</p>`)}
     </div>`;
 }
@@ -2740,6 +2933,14 @@ function Settings() {
             save();
             rr();
           }}
+        />
+      </section>
+      <section class="v10-card tight" aria-label=${L('Активность', 'Activity')}>
+        <${SwitchRow}
+          label=${L('активность', 'activity')}
+          sub=${L('один вопрос в отметке дня: сколько было дел и движения. так видна связь с симптомами', 'one question in the check-in: how much you did and moved. it shows the link to your symptoms')}
+          on=${!!v.load}
+          set=${flag(v, 'load')}
         />
       </section>
       <section class="v10-card">
@@ -3305,6 +3506,7 @@ export function App10() {
   else if (listening) screen = html`<${Recording} />`;
   else if (U.flow) screen = html`<${CheckIn} />`;
   else if (U.page === 'all') screen = html`<${AllToday} />`;
+  else if (U.page === 'days') screen = html`<${PastDays} />`;
   else if (U.page === 'settings') screen = html`<${Settings} />`;
   else if (U.page === 'big') screen = html`<${BigSummary} />`;
   else if (U.page === 'set-input') screen = html`<${InputPage} />`;
@@ -3320,7 +3522,7 @@ export function App10() {
   else screen = html`<${Today} />`;
   const plain = !ob && !U.flow && !simple && !listening;
   const onToday = plain && U.tab === 'today' && !U.page;
-  const showTabs = plain && (!U.page || U.page === 'all');
+  const showTabs = plain && (!U.page || U.page === 'all' || U.page === 'days');
   const showLine =
     !ob &&
     !simple &&

@@ -12,6 +12,7 @@ export const SYM = {
   dizzy: ['Головокружение', 'Dizziness'],
   tingle: ['Покалывание', 'Tingling'],
   sleep: ['Плохой сон', 'Poor sleep'],
+  sleepy: ['Сонливость', 'Sleepiness'],
   headache: ['Головная боль', 'Headache'],
   tinnitus: ['Шум в ушах', 'Ringing in the ears'],
   nausea: ['Тошнота', 'Nausea'],

@@ -2,7 +2,7 @@
 // Coincidences use only days with a check-in, so a missing day is "no data", never "no symptom".
 import { GROUPS, inGroup, symName } from '../core/catalog.js';
 import { onPeriod, isHot, weatherOn, hsh } from '../core/context.js';
-import { DAY, addD, dk, fromDk, fRange, now, todayK } from '../core/dates.js';
+import { DAY, addD, dk, fDM, fromDk, fRange, now, todayK } from '../core/dates.js';
 import { E } from '../core/entries.js';
 import { uid } from '../core/storage.js';
 import { L, plRu, EN, lc } from '../core/text.js';
@@ -21,19 +21,22 @@ export const CATALOG = [
   'spasm',
   'bladder',
   'sleep',
+  'sleepy',
   'mood',
   'speech',
 ];
 const EXTRA = {
-  mood: ['настроение', 'mood'],
-  speech: ['речь', 'speech'],
+  // named as the problem, so that "mild" or "strong" reads one way only
+  mood: ['плохое настроение', 'low mood'],
+  speech: ['проблемы с речью', 'speech problems'],
   numb: ['онемение', 'numbness'],
-  balance: ['равновесие', 'balance'],
-  vision: ['зрение', 'vision'],
+  balance: ['шаткость', 'unsteadiness'],
+  vision: ['проблемы со зрением', 'vision problems'],
   pain: ['боль', 'pain'],
   spasm: ['спазмы', 'spasms'],
-  bladder: ['мочевой пузырь', 'bladder'],
-  sleep: ['сон', 'sleep'],
+  bladder: ['частые позывы', 'bladder urgency'],
+  sleep: ['плохой сон', 'poor sleep'],
+  sleepy: ['сонливость', 'sleepiness'],
   legs: ['слабость в ногах', 'weak legs'],
   tingle: ['покалывание', 'tingling'],
   fatigue: ['усталость', 'fatigue'],
@@ -202,6 +205,16 @@ function factors() {
       more: L('Совпало чаще во время месячных', 'Happened more often during the period'),
       test: k => onPeriod(fromDk(k)),
     });
+  if (V().load)
+    f.push({
+      id: 'load',
+      name: L('активность', 'activity'),
+      yes: L('в более активные дни', 'on more active days'),
+      more: L('Совпало чаще в более активные дни', 'Happened more often on more active days'),
+      test: k => day(k).load === 3,
+      // only the days where the question was answered are compared
+      has: k => typeof day(k).load === 'number',
+    });
   for (const g of Object.keys(GROUPS)) {
     const n = GROUPS[g].n;
     f.push({
@@ -242,8 +255,9 @@ export function coincidences7(n) {
       continue;
     }
     for (const f of factors()) {
-      const yes = known.filter(f.test),
-        no = known.filter(k => !f.test(k));
+      const base = f.has ? known.filter(f.has) : known;
+      const yes = base.filter(f.test),
+        no = base.filter(k => !f.test(k));
       const minN = f.food ? 7 : 5; // food is random day to day, so it needs more days before any card
       if (yes.length < minN || no.length < minN) continue;
       const a = yes.filter(k => day(k).sym[s] > 0).length,
@@ -308,6 +322,10 @@ export function summary7(n) {
   const notes = E().filter(
     e => all.includes(e.d) && (e.kind === 'sym' || e.kind === 'note'),
   ).length;
+  const procList = E()
+    .filter(e => e.kind === 'proc' && all.includes(e.d))
+    .sort((a, b) => a.at - b.at)
+    .map(e => ({ at: e.at, words: e.words }));
   return {
     n,
     from: fromDk(all[0]),
@@ -318,6 +336,8 @@ export function summary7(n) {
     meds,
     sym,
     notes,
+    procList,
+    procs: procList.map(p => fDM(new Date(p.at)) + ': ' + p.words),
     questions: (ST.questions || []).filter(q => !q.done).map(q => q.text || q),
   };
 }
@@ -343,6 +363,7 @@ function summarySections7(s) {
         (m.text || L('принято ' + m.took + ' из ' + m.due, 'taken ' + m.took + ' of ' + m.due)),
     );
   if (meds.length) out.push({ h: L('Лекарства', 'Medications'), items: meds });
+  if (s.procs && s.procs.length) out.push({ h: L('Процедуры', 'Procedures'), items: s.procs });
   if (s.sym.length)
     out.push({
       h: L('Симптомы, дней из ', 'Symptoms, days out of ') + s.checked,

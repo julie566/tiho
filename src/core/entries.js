@@ -66,6 +66,7 @@ export function entryTitle(e) {
         : '')
     );
   if (e.kind === 'med') return e.name;
+  if (e.kind === 'proc') return L('процедура', 'procedure');
   if (e.kind === 'res') return L('ресурс', 'energy');
   if (e.kind === 'period') return L('месячные начались', 'period started');
   if (e.kind === 'pause') return L('пауза', 'pause');

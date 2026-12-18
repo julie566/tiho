@@ -33,6 +33,11 @@ const LEX = [
   ['blur', /(расплыв|нечетк|мутно в глаз|пелена|blurr)/],
   ['dizzy', /(головокруж|кружится|кружилась|кружило|dizz|vertigo)/],
   ['tingle', /(покалыв|мурашк|tingl|pins and needles)/],
+  // sleepiness in the day is not the same as a bad night, so it has its own name
+  [
+    'sleepy',
+    /(сонлив|клонит в сон|тянет в сон|засыпаю на ходу|sleepy|drows|nodding off|dozing off)/,
+  ],
   [
     'sleep',
     /(плохо спал|не спал|не выспал|бессонн|просыпал|плохой сон|poor sleep|bad sleep|couldn.?t sleep|didn.?t sleep|insomnia|slept (badly|poorly|bad)|bad night|barely slept)/,
@@ -199,6 +204,9 @@ const Q_START =
   /^(когда|сколько|как часто|покажи|найди|что|почему|можно|стоит|нужно|надо|опасно|нормально|отчего|зачем|when|how|what|why|can|should|is|show|find|did|do)(\s|$)/;
 const DOC_PREFIX =
   /^(вопрос (к )?врачу|спросить (у )?врача|спрошу у врача|ask (the |my )?doctor|question for (the |my )?doctor)[:,\s-]*/;
+/** A procedure or a course, said in plain words: saved as its own entry so it can be found later. */
+const PROC =
+  /(процедур|массаж|физиотерап|лфк|мрт|капельниц|плазмаферез|иглоукалыв|иглорефлекс|остеопат|мануальн\S* терап|реабилитац|блокад|ботокс|ботулин|пульс-терап|procedure|massage|physio|\bmri\b|infusion|iv drip|plasmapheresis|plasma exchange|acupuncture|osteopath|chiropract|rehab|botox)/;
 const MED_TAKE = /(^|\s)(принял|приняла|выпил[аи]?|сделал[аи]? укол|took)(\s|$)/;
 export function analyze(text) {
   const t = text.trim();
@@ -248,5 +256,6 @@ function analyzeRest(t) {
       if (!items.find(i => i.key === k)) items.push({ key: k, s: null, ctx: ctx.slice() });
     return { kind: 'sym', items, when };
   }
+  if (PROC.test(n)) return { kind: 'proc', when };
   return { kind: 'unknown' };
 }
