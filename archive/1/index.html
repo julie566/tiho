@@ -318,7 +318,12 @@ function defaults(){return {v:1,onboarded:false,lang:'ru',theme:'system',ai:'dev
   health:false,cycle:'off',cyclePaused:false,periodMarks:[],seed:null,city:null,geo:false,photosKeep:true,
   comfort:{haptic:true,sound:false,badDay:true,morning:false},entries:[],worse:null,worseHist:[],worsePrompt:null,check:null,checks:[],
   visit:{date:null,noDate:false,notes:[]},questions:[],meds:[],dismiss:{},offset:0,firstDay:null,voiceLang:'ui',sumLang:'ui',icloud:true,healthMed:false};}
-function loadS(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);return Object.assign(defaults(),o,{comfort:Object.assign(defaults().comfort,o.comfort||{})});}}catch(e){}return MEM||defaults();}
+function loadStored(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);return Object.assign(defaults(),o,{comfort:Object.assign(defaults().comfort,o.comfort||{})});}}catch(e){}return MEM||defaults();}
+// archive: opens with this version's own sample, the one behind «заполнить примером за 3 месяца»
+function loadS(){const s=loadStored();if(s.onboarded)return s;
+  const k=[ST,UP,SUI,LANG];ST=s;LANG=s.lang;UP=f=>f(s);SUI=()=>{};
+  try{fillSample();s.onboarded=true;}finally{[ST,UP,SUI,LANG]=k;}
+  return s;}
 function saveS(s){MEM=s;try{localStorage.setItem(KEY,JSON.stringify(s));return true;}catch(e){return false;}}
 let idc=0;const uid=()=>'e'+Date.now().toString(36)+(idc++).toString(36)+Math.random().toString(36).slice(2,5);
 
