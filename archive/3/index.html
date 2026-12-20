@@ -1198,8 +1198,9 @@ function App(){
   </div>`;
 }
 ST=loadS();if(ST.photoUsed===undefined)ST.photoUsed=false;LANG=ST.lang||'ru';
-// archive: opens with this version's own sample, as after «посмотреть с примером данных»
-if(!ST.onboarded){ST.onboarded=true;seedDemo();saveS(ST);}
+// archive: opens on the first day, as after «начать» on the welcome screen; the sample an earlier archive build preloaded is cleared once
+if(!ST.onboarded||(ST.demo&&!localStorage.getItem(KEY+'.day1'))){const lg=ST.lang;ST=defaults();if(lg)ST.lang=lg;ST.photoUsed=false;ST.onboarded=true;ST.firstDay=todayK();ST.health=true;ST.cycle='health';ST.seed=dk(addD(now(),-11));ST.geo=true;saveS(ST);}
+try{localStorage.setItem(KEY+'.day1','1');}catch(e){}
 render(html`<${App}/>`,document.getElementById('app'));
 </script>
 </body>
